@@ -1,0 +1,525 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no">
+<title>Cazadrones AR</title>
+<meta name="claude:search" content="Cazadrones AR es un juego de disparos en primera persona para el celular, de un jugador. Apuntas moviendo el teléfono o arrastrando el dedo, disparas a drones que flotan a tu alrededor y sobrevives tres oleadas. Con cámara disponible se juega sobre la imagen real del cuarto y detecta personas; sin cámara usa una sala dibujada. Shooter de realidad aumentada, prototipo, arcade oscuro con naranja y cian.">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Chakra+Petch:wght@500;700&display=swap" rel="stylesheet">
+<style>
+:root{
+  /* Un solo mundo visual, oscuro. Lienzo a pantalla completa, HUD en las esquinas, gatillo abajo a la derecha. */
+  --ink:#0b1020; --panel:#141b33; --hud:#f2f5ff; --dim:#8f9bbf;
+  --hot:#ff7a1a; --cool:#38d6ff; --hurt:#ff3355; --good:#5dffa8;
+  --display:"Chakra Petch","Trebuchet MS",Verdana,sans-serif;
+  color-scheme:dark;
+}
+*{box-sizing:border-box}
+html,body{height:100%;margin:0;background:var(--ink);color:var(--hud);font-family:var(--display);overflow:hidden;
+  -webkit-user-select:none;user-select:none;-webkit-touch-callout:none;touch-action:none}
+button{font-family:inherit;color:inherit}
+button:focus-visible{outline:3px solid var(--cool);outline-offset:3px}
+@media (prefers-reduced-motion:reduce){*,*::before,*::after{animation:none!important;transition:none!important}}
+</style>
+</head>
+<body>
+
+<style>
+#stage{position:fixed;inset:0;background:var(--ink)}
+#cam{position:absolute;inset:0;width:100%;height:100%;object-fit:cover;display:none}
+#view{position:absolute;inset:0;width:100%;height:100%;display:block}
+</style>
+<div id="stage">
+  <video id="cam" playsinline muted autoplay></video>
+  <canvas id="view"></canvas>
+
+<style>
+.hud{position:absolute;pointer-events:none;text-shadow:0 1px 3px #000c}
+#hudL{left:16px;top:14px;display:flex;flex-direction:column;gap:6px;width:min(46vw,220px)}
+#hpWrap{height:12px;border:2px solid var(--hud);border-radius:3px;background:#0008;overflow:hidden}
+#hpBar{height:100%;width:100%;background:var(--good);transition:width .15s}
+#hpTxt{font-size:13px;letter-spacing:.06em}
+#hudR{right:16px;top:14px;text-align:right;display:flex;flex-direction:column;gap:2px}
+#score{font-size:26px;font-weight:700;font-variant-numeric:tabular-nums;line-height:1}
+#wave{font-size:13px;letter-spacing:.08em;color:var(--hot)}
+#mode{left:16px;bottom:14px;font-size:11px;letter-spacing:.05em;color:var(--dim);max-width:46vw}
+#ammo{right:124px;bottom:96px;font-size:22px;font-weight:700;font-variant-numeric:tabular-nums}
+#ammo small{font-size:12px;color:var(--dim);font-weight:500}
+#banner{left:0;right:0;top:24%;text-align:center;font-size:30px;font-weight:700;letter-spacing:.12em;opacity:0;transition:opacity .3s}
+.pad{position:absolute;border-radius:50%;border:2px solid var(--hud);background:#0b102099;display:grid;place-items:center;
+  font-weight:700;letter-spacing:.06em;touch-action:none;cursor:pointer}
+#fire{right:18px;bottom:18px;width:92px;height:92px;border-color:var(--hot);font-size:14px;box-shadow:inset 0 0 0 6px #ff7a1a33}
+#fire.on{background:var(--hot);color:var(--ink)}
+#reload{right:122px;bottom:20px;width:68px;height:68px;font-size:9px}
+#game-ui{display:none}
+</style>
+  <div id="game-ui">
+    <div class="hud" id="hudL">
+      <div id="hpWrap"><div id="hpBar"></div></div>
+      <div id="hpTxt">VIDA 100</div>
+    </div>
+    <div class="hud" id="hudR">
+      <div id="score">0</div>
+      <div id="wave">OLEADA 1 / 3</div>
+    </div>
+    <div class="hud" id="banner"></div>
+    <div class="hud" id="mode"></div>
+    <div class="hud" id="ammo">30 <small>/ 30</small></div>
+    <button class="pad" id="reload" type="button">RECARGAR</button>
+    <button class="pad" id="fire" type="button">FUEGO</button>
+  </div>
+
+<style>
+.sheet{position:absolute;inset:0;display:grid;place-items:center;padding:20px;background:#0b1020e6;overflow:auto;touch-action:pan-y}
+.card{width:min(100%,420px);display:flex;flex-direction:column;gap:14px}
+.card h1{margin:0;font-size:38px;line-height:1;letter-spacing:.04em;text-wrap:balance}
+.card h1 span{color:var(--hot)}
+.card p{margin:0;font-family:system-ui,-apple-system,"Segoe UI",Roboto,sans-serif;font-size:15px;line-height:1.45;color:#d5dcf5}
+.how{margin:0;padding:0;list-style:none;display:flex;flex-direction:column;gap:8px;
+  font-family:system-ui,-apple-system,"Segoe UI",Roboto,sans-serif;font-size:14px;line-height:1.35}
+.how li{display:flex;gap:10px;align-items:baseline}
+.how b{flex:none;width:76px;font-family:var(--display);font-size:12px;letter-spacing:.08em;color:var(--cool)}
+.go{align-self:flex-start;border:0;border-radius:4px;background:var(--hot);color:var(--ink);font-size:18px;font-weight:700;
+  letter-spacing:.08em;padding:14px 28px;cursor:pointer}
+.stats{display:grid;grid-template-columns:repeat(3,1fr);gap:8px}
+.stats div{background:var(--panel);border-radius:4px;padding:10px 8px;font-size:11px;letter-spacing:.08em;color:var(--dim)}
+.stats strong{display:block;font-size:22px;color:var(--hud);font-variant-numeric:tabular-nums}
+#end{display:none}
+#endTitle.win{color:var(--good)} #endTitle.lose{color:var(--hurt)}
+</style>
+  <div class="sheet" id="menu">
+    <div class="card">
+      <h1>CAZA<span>DRONES</span> AR</h1>
+      <p>Drones hostiles flotan a tu alrededor. Derriba las tres oleadas antes de que te dejen sin vida.</p>
+      <ul class="how">
+        <li><b>APUNTAR</b><span>Mueve el celular o arrastra el dedo por la pantalla.</span></li>
+        <li><b>DISPARAR</b><span>Mantén pulsado FUEGO. El centro del dron hace doble daño.</span></li>
+        <li><b>DEFENDER</b><span>Un dron que se pone rojo va a disparar: dale antes y lo cortas.</span></li>
+        <li><b>FLECHAS</b><span>Las flechas de los bordes marcan drones fuera de la vista.</span></li>
+      </ul>
+      <button class="go" id="start" type="button">JUGAR</button>
+      <p id="best" style="font-size:13px;color:var(--dim)"></p>
+    </div>
+  </div>
+  <div class="sheet" id="end">
+    <div class="card">
+      <h1 id="endTitle">VICTORIA</h1>
+      <p id="endMsg"></p>
+      <div class="stats">
+        <div><strong id="stScore">0</strong>PUNTOS</div>
+        <div><strong id="stKills">0</strong>BAJAS</div>
+        <div><strong id="stAcc">0%</strong>PRECISIÓN</div>
+      </div>
+      <button class="go" id="again" type="button">JUGAR OTRA VEZ</button>
+    </div>
+  </div>
+</div>
+
+<script>
+'use strict';
+const $ = id => document.getElementById(id);
+const cv = $('view'), g = cv.getContext('2d'), video = $('cam');
+const TAU = Math.PI * 2, rnd = (a, b) => a + Math.random() * (b - a);
+const wrap = a => { a = (a + Math.PI) % TAU; if (a < 0) a += TAU; return a - Math.PI; };
+const clamp = (v, a, b) => Math.max(a, Math.min(b, v));
+const WAVES = [3, 5, 7], MAG = 30, C = { hot:'#ff7a1a', cool:'#38d6ff', hurt:'#ff3355', good:'#5dffa8', hud:'#f2f5ff' };
+
+let W = 0, H = 0, cx = 0, cy = 0, F = 500, dpr = 1;
+let best = 0;
+try { best = +localStorage.getItem('cazadrones-best') || 0; } catch (e) {}
+
+const S = {
+  phase: 'menu', t: 0, hp: 100, ammo: MAG, reload: 0, wave: 0, next: 0, score: 0, shots: 0, hits: 0, kills: 0,
+  drones: [], fx: [], nums: [], people: [],
+  dragYaw: 0, dragPitch: 0, gyro: null, gyro0: 0, yaw: 0, pitch: 0, lastYaw: 0, sway: 0,
+  hurt: 0, shake: 0, recoil: 0, flash: 0, fire: false, lastShot: 0, hitMark: 0,
+  cam: false, model: null, camNote: ''
+};
+
+/* ---------- tamaño ---------- */
+function resize() {
+  dpr = Math.min(window.devicePixelRatio || 1, 2);
+  W = cv.clientWidth; H = cv.clientHeight;
+  cv.width = Math.round(W * dpr); cv.height = Math.round(H * dpr);
+  cx = W / 2; cy = H / 2;
+  F = (Math.max(W, H) / 2) / Math.tan(33 * Math.PI / 180);
+}
+addEventListener('resize', resize); resize();
+
+/* ---------- sonido ---------- */
+let ac = null;
+function tone(type, f0, f1, dur, vol) {
+  if (!ac) return;
+  const o = ac.createOscillator(), a = ac.createGain(), t = ac.currentTime;
+  o.type = type; o.frequency.setValueAtTime(f0, t); o.frequency.exponentialRampToValueAtTime(Math.max(20, f1), t + dur);
+  a.gain.setValueAtTime(vol, t); a.gain.exponentialRampToValueAtTime(0.001, t + dur);
+  o.connect(a).connect(ac.destination); o.start(t); o.stop(t + dur);
+}
+const sfx = {
+  shot: () => { tone('square', 620, 110, 0.09, 0.10); tone('sawtooth', 180, 50, 0.07, 0.08); },
+  hit: () => tone('triangle', 1400, 900, 0.04, 0.10),
+  kill: () => { tone('square', 300, 1200, 0.16, 0.10); },
+  hurt: () => tone('sawtooth', 160, 40, 0.3, 0.18),
+  reload: () => { tone('square', 500, 500, 0.04, 0.06); setTimeout(() => tone('square', 800, 800, 0.05, 0.06), 900); },
+  empty: () => tone('square', 140, 120, 0.05, 0.06),
+  warn: () => tone('sine', 880, 1320, 0.18, 0.05)
+};
+
+/* ---------- cámara, giroscopio y detección de personas (solo fuera de la vista previa) ---------- */
+function loadScript(src) {
+  return new Promise((ok, no) => { const s = document.createElement('script'); s.src = src; s.onload = ok; s.onerror = no; document.head.appendChild(s); });
+}
+async function startCamera() {
+  try {
+    if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) throw new Error('sin cámara');
+    const stream = await navigator.mediaDevices.getUserMedia({ video: { facingMode: { ideal: 'environment' } }, audio: false });
+    video.srcObject = stream; video.style.display = 'block';
+    await video.play().catch(() => {});
+    S.cam = true; S.camNote = 'CÁMARA ACTIVA';
+    loadDetector();
+  } catch (e) {
+    S.cam = false; S.camNote = 'MODO DEMO · SIN CÁMARA EN ESTA VISTA';
+  }
+  $('mode').textContent = S.camNote;
+}
+async function loadDetector() {
+  try {
+    await loadScript('https://cdn.jsdelivr.net/npm/@tensorflow/tfjs@4.22.0/dist/tf.min.js');
+    await loadScript('https://cdn.jsdelivr.net/npm/@tensorflow-models/coco-ssd@2.2.3/dist/coco-ssd.min.js');
+    S.model = await window.cocoSsd.load({ base: 'lite_mobilenet_v2' });
+    $('mode').textContent = S.camNote = 'CÁMARA ACTIVA · DETECTA PERSONAS';
+    detectLoop();
+  } catch (e) {
+    $('mode').textContent = S.camNote = 'CÁMARA ACTIVA · SIN DETECCIÓN DE PERSONAS';
+  }
+}
+async function detectLoop() {
+  if (S.model && S.cam && S.phase === 'play' && video.readyState >= 2) {
+    try {
+      const out = await S.model.detect(video, 6, 0.45);
+      const vw = video.videoWidth, vh = video.videoHeight, sc = Math.max(W / vw, H / vh), ox = (W - vw * sc) / 2, oy = (H - vh * sc) / 2;
+      const boxes = out.filter(o => o.class === 'person').map(o => ({ x: o.bbox[0] * sc + ox, y: o.bbox[1] * sc + oy, w: o.bbox[2] * sc, h: o.bbox[3] * sc }));
+      const old = S.people; S.people = boxes.map(b => {
+        const mx = b.x + b.w / 2, my = b.y + b.h / 2; let m = null, md = Math.max(b.w, b.h) * 0.8;
+        for (const p of old) { const d = Math.hypot(p.x + p.w / 2 - mx, p.y + p.h / 2 - my); if (d < md && !p.used) { m = p; md = d; } }
+        if (m) m.used = true;
+        return Object.assign(b, { hp: m ? m.hp : 100, down: m ? m.down : 0 });
+      });
+    } catch (e) {}
+  }
+  setTimeout(detectLoop, 160);
+}
+async function startGyro() {
+  try {
+    const D = window.DeviceOrientationEvent;
+    if (!D) return;
+    if (typeof D.requestPermission === 'function') { const r = await D.requestPermission(); if (r !== 'granted') return; }
+    addEventListener('deviceorientation', e => {
+      if (e.alpha == null || e.beta == null) return;
+      const a = e.alpha * Math.PI / 180, b = e.beta * Math.PI / 180, c = e.gamma * Math.PI / 180;
+      // dirección a la que mira la cámara trasera, en coordenadas del mundo
+      const fx = -(Math.cos(a) * Math.sin(c) + Math.sin(a) * Math.sin(b) * Math.cos(c));
+      const fy = -(Math.sin(a) * Math.sin(c) - Math.cos(a) * Math.sin(b) * Math.cos(c));
+      const fz = -(Math.cos(b) * Math.cos(c));
+      const yaw = Math.atan2(fx, fy), pitch = Math.asin(clamp(fz, -1, 1));
+      if (!S.gyro) S.gyro0 = yaw;
+      S.gyro = { yaw, pitch };
+    });
+  } catch (e) {}
+}
+
+/* ---------- proyección ---------- */
+function proj(yaw, pitch) {
+  const dy = wrap(yaw - S.yaw), dp = pitch - S.pitch;
+  if (Math.abs(dy) > 1.35) return null;
+  return { x: cx + F * Math.tan(dy), y: cy - F * Math.tan(dp), dy };
+}
+const droneR = d => F * 0.30 / d.dist;
+
+/* ---------- oleadas ---------- */
+function spawnWave(n) {
+  S.wave = n;
+  const count = WAVES[n - 1], spread = n === 1 ? 1.1 : Math.PI;
+  for (let i = 0; i < count; i++) {
+    const hp = 70 + n * 15;
+    S.drones.push({
+      yaw: S.yaw + rnd(-spread, spread), base: rnd(-0.05, 0.32), pitch: 0, dist: rnd(2.2, 5),
+      v: rnd(0.12, 0.3 + n * 0.05) * (Math.random() < 0.5 ? -1 : 1), ph: rnd(0, TAU),
+      hp, max: hp, cool: rnd(2.5, 6.5), charge: 0, flash: 0, born: 0
+    });
+  }
+  banner('OLEADA ' + n);
+  $('wave').textContent = 'OLEADA ' + n + ' / ' + WAVES.length;
+}
+let bannerT = 0;
+function banner(txt, color) {
+  const b = $('banner'); b.textContent = txt; b.style.color = color || C.hud; b.style.opacity = 1;
+  clearTimeout(bannerT); bannerT = setTimeout(() => b.style.opacity = 0, 1500);
+}
+
+/* ---------- disparo ---------- */
+function startReload() {
+  if (S.reload > 0 || S.ammo === MAG) return;
+  S.reload = 1.3; sfx.reload();
+}
+function addNum(x, y, txt, color, size) { S.nums.push({ x: x + rnd(-14, 14), y, txt, color, size, life: 0.8 }); }
+function burst(x, y, color, n, sp) {
+  for (let i = 0; i < n; i++) { const a = rnd(0, TAU), v = rnd(sp * 0.3, sp); S.fx.push({ x, y, vx: Math.cos(a) * v, vy: Math.sin(a) * v, life: rnd(0.25, 0.6), color }); }
+}
+function shoot() {
+  if (S.reload > 0) return;
+  if (S.ammo <= 0) { sfx.empty(); startReload(); return; }
+  S.ammo--; S.shots++; S.recoil = 1; S.flash = 1; sfx.shot();
+  let hit = null, hd = 1e9, hr = 0, hp = null;
+  for (const d of S.drones) {
+    const p = proj(d.yaw, d.pitch); if (!p) continue;
+    const r = droneR(d), dist = Math.hypot(p.x - cx, p.y - cy);
+    if (dist < r * 1.2 && dist < hd) { hit = d; hd = dist; hr = r; hp = p; }
+  }
+  if (hit) {
+    const crit = hd < hr * 0.42, dmg = Math.round(rnd(20, 28) * (crit ? 2 : 1));
+    hit.hp -= dmg; hit.flash = 1; S.hits++; S.hitMark = 1; S.score += dmg; sfx.hit();
+    addNum(hp.x, hp.y - hr, String(dmg), crit ? C.hot : C.hud, crit ? 30 : 22);
+    burst(cx, cy, C.cool, 5, 160);
+    if (hit.charge > 0) { hit.charge = 0; hit.cool = rnd(2, 4); addNum(hp.x, hp.y + hr, 'CORTADO', C.cool, 14); }
+    if (hit.hp <= 0) {
+      S.kills++; S.score += 100; sfx.kill();
+      burst(hp.x, hp.y, C.hot, 26, 420); burst(hp.x, hp.y, C.hud, 10, 260);
+      addNum(hp.x, hp.y, '+100', C.good, 20);
+      S.drones.splice(S.drones.indexOf(hit), 1);
+    }
+    return;
+  }
+  for (const p of S.people) {
+    if (p.down > 0 || cx < p.x || cx > p.x + p.w || cy < p.y || cy > p.y + p.h) continue;
+    const head = cy < p.y + p.h * 0.2 && Math.abs(cx - (p.x + p.w / 2)) < p.w * 0.3;
+    const dmg = Math.round(rnd(20, 28) * (head ? 2 : 1));
+    p.hp -= dmg; S.hits++; S.hitMark = 1; S.score += dmg; sfx.hit();
+    addNum(cx, p.y, String(dmg), head ? C.hot : C.hud, head ? 30 : 22);
+    if (p.hp <= 0) { p.down = 4; p.hp = 100; S.score += 250; sfx.kill(); addNum(cx, cy, 'ELIMINADO +250', C.good, 20); }
+    return;
+  }
+}
+
+/* ---------- actualizar ---------- */
+function update(dt) {
+  S.t += dt;
+  const gy = S.gyro ? wrap(S.gyro.yaw - S.gyro0) : 0, gp = S.gyro ? S.gyro.pitch : 0;
+  S.yaw = wrap(gy + S.dragYaw); S.pitch = clamp(gp + S.dragPitch, -1.2, 1.2);
+  S.sway += (clamp(wrap(S.yaw - S.lastYaw) / Math.max(dt, 0.001), -3, 3) - S.sway) * Math.min(1, dt * 8); S.lastYaw = S.yaw;
+  S.recoil = Math.max(0, S.recoil - dt * 9); S.flash = Math.max(0, S.flash - dt * 16);
+  S.hurt = Math.max(0, S.hurt - dt * 1.6); S.shake = Math.max(0, S.shake - dt * 4); S.hitMark = Math.max(0, S.hitMark - dt * 6);
+  for (const p of S.people) if (p.down > 0) p.down -= dt;
+  S.nums = S.nums.filter(n => (n.life -= dt, n.y -= 46 * dt, n.life > 0));
+  S.fx = S.fx.filter(p => (p.life -= dt, p.x += p.vx * dt, p.y += p.vy * dt, p.vy += 500 * dt, p.life > 0));
+  if (S.phase !== 'play') return;
+
+  if (S.reload > 0) { S.reload -= dt; if (S.reload <= 0) { S.reload = 0; S.ammo = MAG; } }
+  if (S.fire && S.t - S.lastShot > 0.11) { S.lastShot = S.t; shoot(); }
+
+  let charging = S.drones.filter(d => d.charge > 0).length;
+  for (const d of S.drones) {
+    d.born = Math.min(1, d.born + dt * 2); d.flash = Math.max(0, d.flash - dt * 7);
+    if (Math.random() < dt * 0.25) d.v = -d.v;
+    d.yaw = wrap(d.yaw + d.v * dt * (d.charge > 0 ? 0.15 : 1));
+    d.pitch = d.base + Math.sin(S.t * 1.7 + d.ph) * 0.05;
+    if (d.charge > 0) {
+      d.charge -= dt;
+      if (d.charge <= 0) {
+        d.charge = 0; d.cool = rnd(3.5, 7.5) - S.wave * 0.5;
+        const dmg = Math.round(rnd(9, 14));
+        S.hp = Math.max(0, S.hp - dmg); S.hurt = 1; S.shake = 1; sfx.hurt();
+        addNum(cx, H * 0.72, '-' + dmg, C.hurt, 26);
+      }
+    } else if ((d.cool -= dt) <= 0 && charging < 2) { d.charge = 1.15; charging++; sfx.warn(); }
+  }
+  if (S.hp <= 0) return finish(false);
+  if (!S.drones.length) {
+    if (!S.next) {
+      if (S.wave >= WAVES.length) return finish(true);
+      S.next = S.t + 2; S.hp = Math.min(100, S.hp + 20); banner('OLEADA SUPERADA  +20 VIDA', C.good);
+    } else if (S.t >= S.next) { S.next = 0; spawnWave(S.wave + 1); }
+  }
+}
+
+/* ---------- dibujar ---------- */
+function drawRoom() {
+  const hy = cy + F * Math.tan(S.pitch);
+  let gr = g.createLinearGradient(0, 0, 0, H);
+  gr.addColorStop(0, '#0b1020'); gr.addColorStop(clamp(hy / H, 0.01, 0.99), '#1b2548'); gr.addColorStop(1, '#0d1328');
+  g.fillStyle = gr; g.fillRect(0, 0, W, H);
+  g.lineWidth = 1;
+  for (let k = 0; k < 24; k++) {
+    const dy = wrap(k * TAU / 24 - S.yaw); if (Math.abs(dy) > 1.3) continue;
+    const x = cx + F * Math.tan(dy), major = k % 6 === 0;
+    g.strokeStyle = major ? 'rgba(56,214,255,.38)' : 'rgba(143,155,191,.16)';
+    g.beginPath(); g.moveTo(x, hy - F * 0.9); g.lineTo(x, hy); g.lineTo(cx + (x - cx) * 5, hy + (H + F)); g.stroke();
+    if (major) { g.fillStyle = 'rgba(56,214,255,.6)'; g.font = '700 12px "Chakra Petch",sans-serif'; g.textAlign = 'center'; g.fillText(['N', 'E', 'S', 'O'][k / 6], x, hy - F * 0.9 - 6); }
+  }
+  g.strokeStyle = 'rgba(143,155,191,.16)';
+  for (let d = 1; d <= 9; d++) { const y = hy + F * 1.3 / d; if (y > H) continue; g.beginPath(); g.moveTo(0, y); g.lineTo(W, y); g.stroke(); }
+  g.strokeStyle = 'rgba(56,214,255,.35)'; g.beginPath(); g.moveTo(0, hy); g.lineTo(W, hy); g.stroke();
+}
+function drawDrone(d) {
+  const p = proj(d.yaw, d.pitch); if (!p) return;
+  const r = droneR(d) * (0.4 + 0.6 * d.born), ch = d.charge > 0 ? 1 - d.charge / 1.15 : 0;
+  g.save(); g.translate(p.x, p.y); g.globalAlpha = d.born;
+  if (ch > 0) { g.strokeStyle = C.hurt; g.lineWidth = 2; g.globalAlpha = 0.25 + ch * 0.6; g.beginPath(); g.arc(0, 0, r * (2.4 - ch * 1.2), 0, TAU); g.stroke(); g.globalAlpha = 1; }
+  g.fillStyle = '#141b33'; g.strokeStyle = d.flash > 0 ? C.hud : (ch > 0 ? C.hurt : C.cool); g.lineWidth = Math.max(2, r * 0.09);
+  g.beginPath(); g.ellipse(-r * 1.15, -r * 0.35, r * 0.6, r * 0.14, 0, 0, TAU); g.ellipse(r * 1.15, -r * 0.35, r * 0.6, r * 0.14, 0, 0, TAU); g.stroke();
+  g.beginPath(); g.moveTo(-r * 1.15, -r * 0.3); g.lineTo(-r * 0.6, 0); g.moveTo(r * 1.15, -r * 0.3); g.lineTo(r * 0.6, 0); g.stroke();
+  g.beginPath(); g.arc(0, 0, r, 0, TAU); g.fill(); g.stroke();
+  if (d.flash > 0) { g.fillStyle = 'rgba(242,245,255,' + d.flash * 0.7 + ')'; g.beginPath(); g.arc(0, 0, r, 0, TAU); g.fill(); }
+  g.fillStyle = ch > 0 ? C.hurt : C.hot; g.shadowColor = g.fillStyle; g.shadowBlur = r * (0.6 + ch);
+  g.beginPath(); g.arc(0, 0, r * (0.36 + ch * 0.2), 0, TAU); g.fill(); g.shadowBlur = 0;
+  const bw = r * 1.8; g.fillStyle = '#000a'; g.fillRect(-bw / 2, -r * 1.6, bw, 5);
+  g.fillStyle = C.good; g.fillRect(-bw / 2, -r * 1.6, bw * Math.max(0, d.hp / d.max), 5);
+  g.restore();
+}
+function drawArrows() {
+  for (const d of S.drones) {
+    const dy = wrap(d.yaw - S.yaw), p = proj(d.yaw, d.pitch);
+    if (p && p.x > 0 && p.x < W) continue;
+    const left = dy < 0, x = left ? 14 : W - 14, y = cy, s = d.charge > 0 ? 16 : 11;
+    g.fillStyle = d.charge > 0 ? C.hurt : 'rgba(242,245,255,.55)';
+    g.globalAlpha = d.charge > 0 ? 0.6 + 0.4 * Math.sin(S.t * 22) : 1;
+    g.beginPath(); g.moveTo(x + (left ? -8 : 8), y); g.lineTo(x + (left ? s : -s), y - s); g.lineTo(x + (left ? s : -s), y + s); g.closePath(); g.fill();
+    g.globalAlpha = 1;
+  }
+}
+function drawPeople() {
+  for (const p of S.people) {
+    const c = p.down > 0 ? 'rgba(143,155,191,.6)' : C.hurt, L = Math.min(p.w, p.h) * 0.2;
+    g.strokeStyle = c; g.lineWidth = 3; g.beginPath();
+    g.moveTo(p.x, p.y + L); g.lineTo(p.x, p.y); g.lineTo(p.x + L, p.y);
+    g.moveTo(p.x + p.w - L, p.y); g.lineTo(p.x + p.w, p.y); g.lineTo(p.x + p.w, p.y + L);
+    g.moveTo(p.x + p.w, p.y + p.h - L); g.lineTo(p.x + p.w, p.y + p.h); g.lineTo(p.x + p.w - L, p.y + p.h);
+    g.moveTo(p.x + L, p.y + p.h); g.lineTo(p.x, p.y + p.h); g.lineTo(p.x, p.y + p.h - L); g.stroke();
+    g.fillStyle = '#000a'; g.fillRect(p.x, p.y - 12, p.w, 6);
+    if (p.down <= 0) { g.fillStyle = C.good; g.fillRect(p.x, p.y - 12, p.w * p.hp / 100, 6); }
+  }
+}
+function drawGun() {
+  const s = Math.min(W, H) / 400 * 1.5, k = S.recoil;
+  const tipX = cx + W * 0.11 - S.sway * 9, tipY = cy + H * 0.13 + k * 6;
+  if (S.flash > 0) {
+    g.strokeStyle = 'rgba(56,214,255,' + S.flash * 0.9 + ')'; g.lineWidth = 3; g.beginPath(); g.moveTo(tipX, tipY); g.lineTo(cx, cy); g.stroke();
+    g.fillStyle = 'rgba(255,200,120,' + S.flash + ')'; g.beginPath(); g.arc(tipX, tipY, 26 * s * S.flash + 8, 0, TAU); g.fill();
+  }
+  g.save();
+  g.translate(W * 0.70 - S.sway * 16 + k * 10 * s, H + 20 * s + k * 14 * s);
+  g.rotate(Math.atan2(tipY - H, tipX - W * 0.70) + Math.PI / 2);
+  g.scale(s, s);
+  g.fillStyle = '#1d2747'; g.strokeStyle = '#0b1020'; g.lineWidth = 2;
+  g.beginPath(); g.moveTo(-30, 40); g.lineTo(-34, -90); g.lineTo(-22, -150); g.lineTo(22, -150); g.lineTo(34, -90); g.lineTo(30, 40); g.closePath(); g.fill(); g.stroke();
+  g.fillStyle = '#2b3866'; g.fillRect(-13, -260, 26, 120); g.strokeRect(-13, -260, 26, 120);
+  g.fillStyle = C.hot; g.fillRect(-13, -268, 26, 9);
+  g.fillStyle = C.cool; g.shadowColor = C.cool; g.shadowBlur = 14;
+  const fill = S.reload > 0 ? 1 - S.reload / 1.3 : S.ammo / MAG; g.fillRect(-5, -130 + 90 * (1 - fill), 10, 90 * fill); g.shadowBlur = 0;
+  g.fillStyle = '#0b1020'; g.fillRect(-4, -170, 8, 16);
+  g.fillStyle = '#3a4a80'; g.fillRect(-34, -40, 8, 60); g.fillRect(26, -40, 8, 60);
+  g.restore();
+}
+function drawCross() {
+  const sp = 9 + S.recoil * 8;
+  g.strokeStyle = S.hitMark > 0 ? C.hot : C.hud; g.lineWidth = 2; g.beginPath();
+  g.moveTo(cx - sp - 9, cy); g.lineTo(cx - sp, cy); g.moveTo(cx + sp, cy); g.lineTo(cx + sp + 9, cy);
+  g.moveTo(cx, cy - sp - 9); g.lineTo(cx, cy - sp); g.moveTo(cx, cy + sp); g.lineTo(cx, cy + sp + 9); g.stroke();
+  g.fillStyle = g.strokeStyle; g.fillRect(cx - 1, cy - 1, 2, 2);
+  if (S.hitMark > 0) {
+    g.globalAlpha = S.hitMark; g.beginPath();
+    for (const [a, b] of [[-1, -1], [1, -1], [1, 1], [-1, 1]]) { g.moveTo(cx + a * 12, cy + b * 12); g.lineTo(cx + a * 20, cy + b * 20); }
+    g.stroke(); g.globalAlpha = 1;
+  }
+}
+function draw() {
+  g.setTransform(dpr, 0, 0, dpr, 0, 0);
+  g.clearRect(0, 0, W, H);
+  g.save();
+  if (S.shake > 0) g.translate(rnd(-1, 1) * S.shake * 9, rnd(-1, 1) * S.shake * 9);
+  if (!S.cam) drawRoom();
+  drawPeople();
+  [...S.drones].sort((a, b) => b.dist - a.dist).forEach(drawDrone);
+  for (const p of S.fx) { g.globalAlpha = clamp(p.life * 2.5, 0, 1); g.fillStyle = p.color; g.fillRect(p.x - 2, p.y - 2, 4, 4); }
+  g.globalAlpha = 1; g.textAlign = 'center';
+  for (const n of S.nums) {
+    g.globalAlpha = clamp(n.life * 2.2, 0, 1); g.font = '700 ' + n.size + 'px "Chakra Petch",sans-serif';
+    g.lineWidth = 4; g.strokeStyle = '#0b1020'; g.strokeText(n.txt, n.x, n.y); g.fillStyle = n.color; g.fillText(n.txt, n.x, n.y);
+  }
+  g.globalAlpha = 1;
+  if (S.phase === 'play') { drawArrows(); drawGun(); drawCross(); }
+  g.restore();
+  if (S.hurt > 0) {
+    const v = g.createRadialGradient(cx, cy, Math.min(W, H) * 0.25, cx, cy, Math.max(W, H) * 0.72);
+    v.addColorStop(0, 'rgba(255,51,85,' + S.hurt * 0.12 + ')'); v.addColorStop(1, 'rgba(255,51,85,' + S.hurt * 0.75 + ')');
+    g.fillStyle = v; g.fillRect(0, 0, W, H);
+  }
+}
+function hud() {
+  $('hpBar').style.width = S.hp + '%'; $('hpBar').style.background = S.hp > 35 ? C.good : C.hurt;
+  $('hpTxt').textContent = 'VIDA ' + S.hp; $('score').textContent = S.score;
+  $('ammo').innerHTML = S.reload > 0 ? '<small>RECARGANDO</small>' : S.ammo + ' <small>/ ' + MAG + '</small>';
+}
+
+/* ---------- ciclo ---------- */
+let last = 0;
+function frame(ms) {
+  const dt = Math.min(0.05, (ms - last) / 1000 || 0); last = ms;
+  update(dt); draw(); if (S.phase === 'play') hud();
+  requestAnimationFrame(frame);
+}
+function reset() {
+  Object.assign(S, { hp: 100, ammo: MAG, reload: 0, wave: 0, next: 0, score: 0, shots: 0, hits: 0, kills: 0, drones: [], fx: [], nums: [], hurt: 0, shake: 0, fire: false });
+}
+async function begin(first) {
+  if (first) {
+    try { ac = new (window.AudioContext || window.webkitAudioContext)(); } catch (e) {}
+    const gy = startGyro();            // dentro del toque: iOS solo da permiso así
+    await startCamera(); await gy;
+  }
+  if (ac && ac.state === 'suspended') ac.resume().catch(() => {});
+  reset(); resize();
+  $('menu').style.display = 'none'; $('end').style.display = 'none'; $('game-ui').style.display = 'block';
+  S.phase = 'play'; spawnWave(1); snap();
+}
+function finish(win) {
+  S.phase = 'over'; S.fire = false; $('fire').classList.remove('on');
+  if (win) S.score += S.hp * 5;
+  if (S.score > best) { best = S.score; try { localStorage.setItem('cazadrones-best', best); } catch (e) {} }
+  $('endTitle').textContent = win ? 'VICTORIA' : 'DERROTA'; $('endTitle').className = win ? 'win' : 'lose';
+  $('endMsg').textContent = win ? 'Tres oleadas derribadas. La vida que te quedó suma ' + S.hp * 5 + ' puntos extra.' : 'Te quedaste sin vida en la oleada ' + S.wave + '. Corta a los drones rojos antes de que disparen.';
+  $('stScore').textContent = S.score; $('stKills').textContent = S.kills;
+  $('stAcc').textContent = (S.shots ? Math.round(S.hits / S.shots * 100) : 0) + '%';
+  $('game-ui').style.display = 'none'; $('end').style.display = 'grid'; snap();
+}
+function snap() { try { window.claude && window.claude.hot && window.claude.hot.snapshot(() => ({ best })); } catch (e) {} }
+function showBest() { $('best').textContent = best ? 'Tu mejor marca: ' + best + ' puntos' : ''; }
+
+/* ---------- controles ---------- */
+let started = false;
+$('start').addEventListener('click', () => { begin(!started); started = true; });
+$('again').addEventListener('click', () => begin(false));
+const fireBtn = $('fire');
+const setFire = on => { S.fire = on && S.phase === 'play'; fireBtn.classList.toggle('on', S.fire); };
+fireBtn.addEventListener('pointerdown', e => { e.preventDefault(); try { fireBtn.setPointerCapture(e.pointerId); } catch (x) {} setFire(true); });
+for (const ev of ['pointerup', 'pointercancel', 'lostpointercapture']) fireBtn.addEventListener(ev, () => setFire(false));
+$('reload').addEventListener('pointerdown', e => { e.preventDefault(); if (S.phase === 'play') startReload(); });
+const drags = new Map();
+cv.addEventListener('pointerdown', e => { drags.set(e.pointerId, [e.clientX, e.clientY]); try { cv.setPointerCapture(e.pointerId); } catch (x) {} });
+cv.addEventListener('pointermove', e => {
+  const p = drags.get(e.pointerId); if (!p) return;
+  S.dragYaw = wrap(S.dragYaw - (e.clientX - p[0]) / F * 1.25);
+  S.dragPitch = clamp(S.dragPitch + (e.clientY - p[1]) / F * 1.25, -1.1, 1.1);
+  p[0] = e.clientX; p[1] = e.clientY;
+});
+for (const ev of ['pointerup', 'pointercancel']) cv.addEventListener(ev, e => drags.delete(e.pointerId));
+addEventListener('keydown', e => { if (e.code === 'Space') { e.preventDefault(); setFire(true); } if (e.code === 'KeyR' && S.phase === 'play') startReload(); });
+addEventListener('keyup', e => { if (e.code === 'Space') setFire(false); });
+addEventListener('contextmenu', e => e.preventDefault());
+
+function boot(d) { if (d && d.best > best) best = d.best; showBest(); requestAnimationFrame(frame); }
+if (window.claude && window.claude.hot && window.claude.hot.ready) window.claude.hot.ready(boot); else boot((window.claude && window.claude.hot && window.claude.hot.data) || {});
+</script>
+</body>
+</html>
